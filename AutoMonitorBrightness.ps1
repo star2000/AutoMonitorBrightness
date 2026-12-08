@@ -368,6 +368,41 @@ while ($true) {
         }
     }
 
+    # 日出日落与经纬度获取放在一起：配置经纬度优先，否则系统定位并按间隔刷新
+    $SunContext = Get-SunContext $Location $Now
+    if ($SunContext) {
+        $Sun = $SunContext.Sun
+        $CoordsSource = ('{0}，纬度 {1} 经度 {2}（经度对应太阳时 UTC{3:+0.0;-0.0}）' -f $SunContext.Source, [Math]::Round($SunContext.Latitude, 2), [Math]::Round($SunContext.Longitude, 2), ($SunContext.Longitude / 15))
+    }
+    else {
+        $Sun = $null
+        $CoordsSource = '钟点兜底（无法获取经纬度）'
+    }
+    if ($CoordsSource -ne $LastCoordsSource) {
+        Write-Log "日出日落坐标来源: $CoordsSource"
+        $LastCoordsSource = $CoordsSource
+    }
+
+    # 日落之后到次日日出前休眠，不调整亮度
+    if ($Sun -and -not $Sun.PolarDay -and $Sun.Sunrise -ne $Sun.Sunset) {
+        $NowMinutes = $Now.TimeOfDay.TotalMinutes
+        $SunriseMinutes = $Sun.Sunrise.TotalMinutes
+        $SunsetMinutes = $Sun.Sunset.TotalMinutes
+        # 同一天内 Sunrise < Sunset，夜间 = 当前时间 >= 日落 或 当前时间 <= 日出
+        if (($NowMinutes -ge $SunsetMinutes) -or ($NowMinutes -le $SunriseMinutes)) {
+            if ($NowMinutes -ge $SunsetMinutes) {
+                $SleepMinutes = (24 * 60 - $NowMinutes) + $SunriseMinutes
+            }
+            else {
+                $SleepMinutes = $SunriseMinutes - $NowMinutes
+            }
+            $SleepMinutes += 5
+            Write-Log ("夜间休眠中，日落 {0:hh\:mm} 日出 {1:hh\:mm}，休眠 {2} 分钟后恢复" -f $Sun.Sunset, $Sun.Sunrise, [Math]::Round($SleepMinutes))
+            Start-Sleep -Seconds ([int]($SleepMinutes * 60))
+            continue
+        }
+    }
+
     # 启动时和每个整点查询一次天气，失败就沿用当天已有的数据
     if ($Stamp -ne $LastFetchStamp) {
         $LastFetchStamp = $Stamp
@@ -386,21 +421,6 @@ while ($true) {
             Write-Log "天气查询失败: $($_.Exception.Message)" 'ERROR'
             Write-Log '本次沿用当天已有的天气数据，下次整点再试；没有当天数据时按降级模式调节' 'WARN'
         }
-    }
-
-    # 日出日落与经纬度获取放在一起：配置经纬度优先，否则系统定位并按间隔刷新
-    $SunContext = Get-SunContext $Location $Now
-    if ($SunContext) {
-        $Sun = $SunContext.Sun
-        $CoordsSource = ('{0}，纬度 {1} 经度 {2}（经度对应太阳时 UTC{3:+0.0;-0.0}）' -f $SunContext.Source, [Math]::Round($SunContext.Latitude, 2), [Math]::Round($SunContext.Longitude, 2), ($SunContext.Longitude / 15))
-    }
-    else {
-        $Sun = $null
-        $CoordsSource = '钟点兜底（无法获取经纬度）'
-    }
-    if ($CoordsSource -ne $LastCoordsSource) {
-        Write-Log "日出日落坐标来源: $CoordsSource"
-        $LastCoordsSource = $CoordsSource
     }
 
     # 没有日出日落，或当天没有可用天气数据时，进入降级模式；恢复后自动回到正常逻辑
