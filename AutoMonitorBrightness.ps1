@@ -326,6 +326,7 @@ $GeoRefreshMinutes = 30
 $LastCoordsSource = $null
 $FallbackMode = $false
 $DisplayAvailable = $true
+$NightSleepLogged = $false
 
 Write-Log '进入监控循环，每 60 秒检查一次亮度'
 
@@ -397,11 +398,15 @@ while ($true) {
                 $SleepMinutes = $SunriseMinutes - $NowMinutes
             }
             $SleepMinutes += 5
-            Write-Log ("夜间休眠中，日落 {0:hh\:mm} 日出 {1:hh\:mm}，休眠 {2} 分钟后恢复" -f $Sun.Sunset, $Sun.Sunrise, [Math]::Round($SleepMinutes))
+            if (!$NightSleepLogged) {
+                Write-Log ("夜间休眠中，日落 {0:hh\:mm} 日出 {1:hh\:mm}，休眠 {2} 分钟后恢复" -f $Sun.Sunset, $Sun.Sunrise, [Math]::Round($SleepMinutes)) 'WARN'
+                $NightSleepLogged = $true
+            }
             Start-Sleep -Seconds ([int]($SleepMinutes * 60))
             continue
         }
     }
+    $NightSleepLogged = $false
 
     # 启动时和每个整点查询一次天气，失败就沿用当天已有的数据
     if ($Stamp -ne $LastFetchStamp) {
