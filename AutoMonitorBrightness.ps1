@@ -385,24 +385,27 @@ while ($true) {
     }
 
     # 日落之后到次日日出前休眠，不调整亮度
+    # 用短间隔循环判断而非一次性长休眠：笔记本睡眠/休眠期间进程挂起，
+    # 恢复后若仍按旧计时等待会多等剩余时间；改为每轮重新计算剩余间隔，
+    # 机器恢复后下一轮立即按当前时间重新判断到日出的真实剩余时长
     if ($Sun -and -not $Sun.PolarDay -and $Sun.Sunrise -ne $Sun.Sunset) {
         $NowMinutes = $Now.TimeOfDay.TotalMinutes
         $SunriseMinutes = $Sun.Sunrise.TotalMinutes
         $SunsetMinutes = $Sun.Sunset.TotalMinutes
         # 同一天内 Sunrise < Sunset，夜间 = 当前时间 >= 日落 或 当前时间 <= 日出
         if (($NowMinutes -ge $SunsetMinutes) -or ($NowMinutes -le $SunriseMinutes)) {
-            if ($NowMinutes -ge $SunsetMinutes) {
-                $SleepMinutes = (24 * 60 - $NowMinutes) + $SunriseMinutes
-            }
-            else {
-                $SleepMinutes = $SunriseMinutes - $NowMinutes
-            }
-            $SleepMinutes += 5
             if (!$NightSleepLogged) {
-                Write-Log ("夜间休眠中，日落 {0:hh\:mm} 日出 {1:hh\:mm}，休眠 {2} 分钟后恢复" -f $Sun.Sunset, $Sun.Sunrise, [Math]::Round($SleepMinutes)) 'WARN'
+                if ($NowMinutes -ge $SunsetMinutes) {
+                    $SleepMinutes = (24 * 60 - $NowMinutes) + $SunriseMinutes
+                }
+                else {
+                    $SleepMinutes = $SunriseMinutes - $NowMinutes
+                }
+                $SleepMinutes += 5
+                Write-Log ("夜间休眠中，日落 {0:hh\:mm} 日出 {1:hh\:mm}，约 {2} 分钟后恢复" -f $Sun.Sunset, $Sun.Sunrise, [Math]::Round($SleepMinutes)) 'WARN'
                 $NightSleepLogged = $true
             }
-            Start-Sleep -Seconds ([int]($SleepMinutes * 60))
+            Start-Sleep -Seconds 60
             continue
         }
     }
